@@ -140,4 +140,15 @@ struct WindowPointMappingTests {
         #expect(!mapping.bordersDetected)
         #expect(mapping.yScale == 1.0)
     }
+
+    @Test("pixelPoint is the inverse of windowPoint")
+    func pixelPointIsWindowPointInverse() {
+        let mapping = WindowPointMapping(
+            imageWidth: imageWidth, imageHeight: imageHeight, windowSize: windowSize,
+            contentBounds: CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
+        let pixel = mapping.pixelPoint(windowX: 100, windowY: 300)
+        let window = mapping.windowPoint(pixelX: pixel.x, pixelY: pixel.y)
+        #expect(abs(window.x - 100) < 0.001)
+        #expect(abs(window.y - 300) < 0.001)
+    }
 }
