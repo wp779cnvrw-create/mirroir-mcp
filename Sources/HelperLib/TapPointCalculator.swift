@@ -16,6 +16,8 @@
 // ABOUTME: Computes smart tap coordinates from raw OCR bounding box data.
 // ABOUTME: Offsets short labels upward toward their associated icon/button.
 
+import Foundation
+
 /// Raw text element from Vision OCR, preserving full bounding box information
 /// needed for smart tap-point calculation.
 public struct RawTextElement: Sendable {
@@ -120,6 +122,11 @@ public struct TapPoint: Sendable, Codable, Equatable {
 /// 2. ``classifyRows`` — tag each row as icon/regular, compute gap from above
 /// 3. ``applyOffsets`` — produce final ``TapPoint`` array from classified rows
 public enum TapPointCalculator {
+    /// Whether a candidate upward icon offset is supported by the captured
+    /// pixels. Rows that look like Home Screen icon labels are not enough:
+    /// keypads and other compact controls can have the same row geometry.
+    public typealias IconOffsetAllowed = (RawTextElement, Double) -> Bool
+
     /// Max label length for "short label" classification.
     static var maxLabelLength: Int { EnvConfig.tapMaxLabelLength }
     /// Max label width as fraction of window width for "short label".
@@ -228,6 +235,7 @@ public enum TapPointCalculator {
             let isIconRow = allShortLabels
                 && shortLabelsInRow >= iconRowMinLabels
                 && spaced
+                && !looksLikeNumericKeypadRow(row.elements)
 
             let gap: Double
             if isIconRow {
@@ -296,9 +304,32 @@ public enum TapPointCalculator {
 
     // MARK: - Stage 3: Apply offsets
 
+    /// Whether a row's labels are all numeric or calculator-style operator
+    /// tokens. Home Screen app labels contain letters, so a row of `4`, `5`,
+    /// `6` is a keypad row even when its spacing looks like an icon grid.
+    static func looksLikeNumericKeypadRow(_ elements: [RawTextElement]) -> Bool {
+        guard !elements.isEmpty else { return false }
+        return elements.allSatisfy { element in
+            let trimmed = element.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return false }
+            return trimmed.unicodeScalars.allSatisfy { scalar in
+                CharacterSet.decimalDigits.contains(scalar)
+                    || CharacterSet.punctuationCharacters.contains(scalar)
+                    || CharacterSet.symbols.contains(scalar)
+            }
+        }
+    }
+
     /// Converts classified rows into final tap points by applying the upward
     /// offset to icon rows with a sufficient gap above.
-    public static func applyOffsets(_ classifiedRows: [ClassifiedRow]) -> [TapPoint] {
+    ///
+    /// `iconOffsetAllowed` lets the caller veto an offset using visual evidence
+    /// from the captured frame. A nil probe keeps the geometry-only behavior
+    /// for callers without an image.
+    public static func applyOffsets(
+        _ classifiedRows: [ClassifiedRow],
+        iconOffsetAllowed: IconOffsetAllowed? = nil
+    ) -> [TapPoint] {
         var results: [TapPoint] = []
 
         for classified in classifiedRows {
@@ -309,7 +340,9 @@ public enum TapPointCalculator {
                     // A tab bar: the icon sits just above its label, inside the bar.
                     tapY = max(element.textTopY - classified.tabBarOffset, 0.0)
                 } else if classified.isIconRow && classified.gap > minGapForOffset {
-                    tapY = max(element.textTopY - iconOffset, 0.0)
+                    let candidateY = max(element.textTopY - iconOffset, 0.0)
+                    tapY = (iconOffsetAllowed?(element, candidateY) ?? true)
+                        ? candidateY : textCenterY
                 } else {
                     tapY = textCenterY
                 }
@@ -336,11 +369,12 @@ public enum TapPointCalculator {
     /// Elements at the same vertical position (within `rowTolerance`) are
     /// processed as a batch so they all share the same gap from the row above.
     public static func computeTapPoints(
-        elements: [RawTextElement], windowWidth: Double, windowHeight: Double
+        elements: [RawTextElement], windowWidth: Double, windowHeight: Double,
+        iconOffsetAllowed: IconOffsetAllowed? = nil
     ) -> [TapPoint] {
         let sorted = elements.sorted { $0.textTopY < $1.textTopY }
         let rows = groupIntoRows(sorted)
         let classified = classifyRows(rows, windowWidth: windowWidth, windowHeight: windowHeight)
-        return applyOffsets(classified)
+        return applyOffsets(classified, iconOffsetAllowed: iconOffsetAllowed)
     }
 }

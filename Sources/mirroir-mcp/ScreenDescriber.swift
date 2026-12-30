@@ -162,6 +162,11 @@ final class ScreenDescriber: Sendable {
         // Detect the iOS content area and delegate text recognition to the
         // pluggable backend. The recognizer returns elements in window-point space.
         let contentBounds = ContentBoundsDetector.detect(image: ocrImage)
+        let mapping = WindowPointMapping(
+            imageWidth: ocrImage.width, imageHeight: ocrImage.height,
+            windowSize: info.size, contentBounds: contentBounds
+        )
+        let visualProbe = VisualIconProbe(image: ocrImage, mapping: mapping)
         let ocrStart = CFAbsoluteTimeGetCurrent()
         // A recognition failure is reported, not folded into an empty result:
         // the rest of the description (screenshot, icons, hints) is still worth
@@ -184,9 +189,14 @@ final class ScreenDescriber: Sendable {
             + "elements=\(rawElements.count) time=\(ocrMs)ms")
 
         // Apply smart tap-point offsets: short labels are shifted upward
-        // toward the icon/button above them.
+        // toward the icon/button above them, unless the captured pixels show
+        // the label is already inside a compact control such as a keypad key.
+        let iconOffsetAllowed: TapPointCalculator.IconOffsetAllowed? = visualProbe.map { probe in
+            { element, _ in probe.allowsUpwardIconOffset(for: element) }
+        }
         let elements = TapPointCalculator.computeTapPoints(
-            elements: rawElements, windowWidth: windowWidth, windowHeight: windowHeight
+            elements: rawElements, windowWidth: windowWidth, windowHeight: windowHeight,
+            iconOffsetAllowed: iconOffsetAllowed
         )
 
         // Detect unlabeled icons in OCR-empty zones (tab bars, toolbars)

@@ -109,6 +109,14 @@ struct WindowPointMapping {
         CGPoint(x: x / backingScale * xScale, y: y / backingScale * yScale)
     }
 
+    /// The pixel in the captured frame for a point in window space. The
+    /// inverse of ``windowPoint(pixelX:pixelY:)``, used by pixel-level visual
+    /// checks that must land on the same element an OCR tap targets.
+    func pixelPoint(windowX x: Double, windowY y: Double) -> CGPoint {
+        CGPoint(x: x * backingScale / max(xScale, .ulpOfOne),
+                y: y * backingScale / max(yScale, .ulpOfOne))
+    }
+
     /// Whether the element's tap point falls inside the window.
     func contains(_ element: RawTextElement) -> Bool {
         let midY = (element.textTopY + element.textBottomY) / 2
