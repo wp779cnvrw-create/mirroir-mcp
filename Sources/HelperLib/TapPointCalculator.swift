@@ -18,6 +18,15 @@
 
 import Foundation
 
+/// Whether a raw element is recognized text or a detected UI element box.
+public enum RawElementKind: String, Sendable, Codable {
+    /// A text label produced by OCR.
+    case text
+    /// A control/icon box produced by an element detector; its tap point is
+    /// already the box center and must not receive label-offset heuristics.
+    case elementBox
+}
+
 /// Raw text element from Vision OCR, preserving full bounding box information
 /// needed for smart tap-point calculation.
 public struct RawTextElement: Sendable {
@@ -33,10 +42,13 @@ public struct RawTextElement: Sendable {
     public let bboxWidth: Double
     /// Vision confidence score (0.0–1.0).
     public let confidence: Float
+    /// Whether the element is OCR text or a detected control box.
+    public let kind: RawElementKind
 
     public init(
         text: String, tapX: Double, textTopY: Double,
-        textBottomY: Double, bboxWidth: Double, confidence: Float
+        textBottomY: Double, bboxWidth: Double, confidence: Float,
+        kind: RawElementKind = .text
     ) {
         self.text = text
         self.tapX = tapX
@@ -44,6 +56,7 @@ public struct RawTextElement: Sendable {
         self.textBottomY = textBottomY
         self.bboxWidth = bboxWidth
         self.confidence = confidence
+        self.kind = kind
     }
 }
 
@@ -228,11 +241,13 @@ public enum TapPointCalculator {
                     && $0.bboxWidth < windowWidth * maxLabelWidthFraction
             }.count
             let allShortLabels = shortLabelsInRow == row.elements.count
+            let allText = row.elements.allSatisfy { $0.kind == .text }
             // A tab bar may hold a button with no label (TikTok's "+"): its labels then
             // keep one spacing with a double gap where that button sits (carnet#105).
             let spaced = hasUniformSpacing(row.elements)
                 || (rowTopY >= bottomZoneY && hasTabBarSpacing(row.elements))
-            let isIconRow = allShortLabels
+            let isIconRow = allText
+                && allShortLabels
                 && shortLabelsInRow >= iconRowMinLabels
                 && spaced
                 && !looksLikeNumericKeypadRow(row.elements)
@@ -336,7 +351,9 @@ public enum TapPointCalculator {
             for element in classified.row.elements {
                 let tapY: Double
                 let textCenterY = (element.textTopY + element.textBottomY) / 2.0
-                if classified.isIconRow && classified.isInBottomZone {
+                if element.kind == .elementBox {
+                    tapY = textCenterY
+                } else if classified.isIconRow && classified.isInBottomZone {
                     // A tab bar: the icon sits just above its label, inside the bar.
                     tapY = max(element.textTopY - classified.tabBarOffset, 0.0)
                 } else if classified.isIconRow && classified.gap > minGapForOffset {

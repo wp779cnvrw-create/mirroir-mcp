@@ -27,11 +27,16 @@ import HelperLib
 /// (whose labels sit inside their buttons). This probe measures whether the
 /// label is enclosed by a compact control surface, so the upward icon offset
 /// is applied only when the label is not already inside the target.
-struct VisualIconProbe {
-    private let pixels: [UInt8]
-    private let width: Int
-    private let height: Int
+final class VisualIconProbe {
+    private struct Raster {
+        let pixels: [UInt8]
+        let width: Int
+        let height: Int
+    }
+
+    private let image: CGImage
     private let mapping: WindowPointMapping
+    private lazy var raster: Raster? = Self.makeRaster(from: image)
 
     /// Distance outside the text box where the control surface is sampled.
     static let insetPoints = 4.0
@@ -52,7 +57,12 @@ struct VisualIconProbe {
         let b: Double
     }
 
-    init?(image: CGImage, mapping: WindowPointMapping) {
+    init(image: CGImage, mapping: WindowPointMapping) {
+        self.image = image
+        self.mapping = mapping
+    }
+
+    private static func makeRaster(from image: CGImage) -> Raster? {
         let imageWidth = image.width
         let imageHeight = image.height
         guard imageWidth > 0, imageHeight > 0 else { return nil }
@@ -69,16 +79,13 @@ struct VisualIconProbe {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
-
-        pixels = buffer
-        width = imageWidth
-        height = imageHeight
-        self.mapping = mapping
+        return Raster(pixels: buffer, width: imageWidth, height: imageHeight)
     }
 
     /// Whether `element` is drawn inside a compact control, such as a
     /// calculator key, where its text center is already the target.
     func isInsideCompactControl(_ element: RawTextElement) -> Bool {
+        guard let raster else { return false }
         let centerY = (element.textTopY + element.textBottomY) / 2.0
         let halfWidth = max(element.bboxWidth / 2.0, 1.0)
         let leftX = element.tapX - halfWidth - Self.insetPoints
@@ -86,15 +93,17 @@ struct VisualIconProbe {
 
         let leftPoint = mapping.pixelPoint(windowX: leftX, windowY: centerY)
         let rightPoint = mapping.pixelPoint(windowX: rightX, windowY: centerY)
-        guard let leftSurface = color(at: leftPoint),
-              let rightSurface = color(at: rightPoint),
+        guard let leftSurface = color(at: leftPoint, raster: raster),
+              let rightSurface = color(at: rightPoint, raster: raster),
               colorDistance(leftSurface, rightSurface) <= Self.localSurfaceTolerance
         else { return false }
 
         guard let leftMargin = transitionDistance(
-            fromWindowX: leftX, windowY: centerY, surface: leftSurface, direction: -1
+            fromWindowX: leftX, windowY: centerY, surface: leftSurface, direction: -1,
+            raster: raster
         ), let rightMargin = transitionDistance(
-            fromWindowX: rightX, windowY: centerY, surface: rightSurface, direction: 1
+            fromWindowX: rightX, windowY: centerY, surface: rightSurface, direction: 1,
+            raster: raster
         ) else { return false }
 
         return abs(leftMargin - rightMargin) <= Self.maximumMarginSkewPoints
@@ -111,13 +120,14 @@ struct VisualIconProbe {
         fromWindowX startX: Double,
         windowY: Double,
         surface: RGB,
-        direction: Double
+        direction: Double,
+        raster: Raster
     ) -> Double? {
         var distance = Self.scanStepPoints
         while distance <= Self.maximumControlMarginPoints {
             let point = mapping.pixelPoint(
                 windowX: startX + direction * distance, windowY: windowY)
-            guard let sample = color(at: point) else { return nil }
+            guard let sample = color(at: point, raster: raster) else { return nil }
             if colorDistance(sample, surface) >= Self.transitionThreshold {
                 return distance
             }
@@ -126,15 +136,15 @@ struct VisualIconProbe {
         return nil
     }
 
-    private func color(at point: CGPoint) -> RGB? {
+    private func color(at point: CGPoint, raster: Raster) -> RGB? {
         let x = Int(point.x.rounded())
         let y = Int(point.y.rounded())
-        guard x >= 0, x < width, y >= 0, y < height else { return nil }
-        let offset = (y * width + x) * 4
+        guard x >= 0, x < raster.width, y >= 0, y < raster.height else { return nil }
+        let offset = (y * raster.width + x) * 4
         return RGB(
-            r: Double(pixels[offset]),
-            g: Double(pixels[offset + 1]),
-            b: Double(pixels[offset + 2])
+            r: Double(raster.pixels[offset]),
+            g: Double(raster.pixels[offset + 1]),
+            b: Double(raster.pixels[offset + 2])
         )
     }
 

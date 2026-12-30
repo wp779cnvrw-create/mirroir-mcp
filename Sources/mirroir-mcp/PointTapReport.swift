@@ -64,8 +64,15 @@ enum PointTapReport {
     ) -> String {
         var lines = [described]
         if let before, let after, InlineStepRunner.readsTheSame(before.elements, after.elements) {
+            let pixelChanged = before.frameFingerprint
+                .flatMap { baseline in after.frameFingerprint.map { $0.differs(from: baseline) } }
+                ?? false
             lines.append("")
-            lines.append(InlineStepRunner.unchangedNotice(tapped: tapped))
+            if pixelChanged {
+                lines.append("The screen changed after the tap (pixel difference), even though OCR labels were unchanged.")
+            } else {
+                lines.append(InlineStepRunner.unchangedNotice(tapped: tapped))
+            }
         }
         if let after {
             lines.append("")

@@ -49,6 +49,6 @@ struct CompositeTextRecognizer: Sendable {
                     name: String(describing: type(of: backend)), underlying: error)
             }
         }
-        return elements
+        return ElementGrounder.merge(elements)
     }
 }

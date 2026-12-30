@@ -90,14 +90,18 @@ struct WindowPointMapping {
         }
     }
 
-    func element(text: String, bbox: CGRect, confidence: Float) -> RawTextElement {
+    func element(
+        text: String, bbox: CGRect, confidence: Float,
+        kind: RawElementKind = .text
+    ) -> RawTextElement {
         RawTextElement(
             text: text,
             tapX: (bbox.midX * windowWidth) * xScale,
             textTopY: ((1.0 - bbox.maxY) * imagePointHeight) * yScale,
             textBottomY: ((1.0 - bbox.minY) * imagePointHeight) * yScale,
             bboxWidth: bbox.width * windowWidth * xScale,
-            confidence: confidence
+            confidence: confidence,
+            kind: kind
         )
     }
 

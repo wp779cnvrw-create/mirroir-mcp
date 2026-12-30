@@ -81,19 +81,25 @@ If none resolve, the recognizer falls back to Apple Vision OCR only.
 
 ## How It Works
 
-The `CoreMLElementDetector` runs `VNCoreMLRequest` on each screenshot. Detected bounding boxes become `RawTextElement` values with the class label as the `text` field (e.g. `"icon"`). `CompositeTextRecognizer` runs each configured backend and concatenates their `RawTextElement` arrays into a single list — it does not deduplicate; both Vision and YOLO outputs flow through together.
+The `CoreMLElementDetector` runs `VNCoreMLRequest` on each screenshot. Detected bounding boxes become `RawTextElement` values with the class label as the `text` field (e.g. `"icon"`) and `kind: .elementBox`. `CompositeTextRecognizer` runs each configured backend and merges their `RawTextElement` arrays. `ElementGrounder` matches OCR text whose center falls inside a detected box to that box's center, so a label such as `5` taps the center of the detected key; OCR labels outside boxes keep their own coordinates, and boxes with no readable text stay as generic `icon` targets. Element boxes never receive the Home Screen label-offset heuristic.
 
-Downstream, `TapPointCalculator.computeTapPoints` groups the merged `RawTextElement` list into rows and converts them into the final `TapPoint` elements. That tap-point list is what `describe_screen` returns — the AI sees both text and icons as tap targets.
+Downstream, `TapPointCalculator.computeTapPoints` groups the grounded `RawTextElement` list into rows and converts them into the final `TapPoint` elements. That tap-point list is what `describe_screen` returns — the AI sees both text and icons as tap targets.
+
+## OmniParser v2 CoreML Detector
+
+Mirroir also accepts the precompiled raw-output OmniParser v2 CoreML detector. Unlike a standard Vision object-detection model, this multifunction package exposes a `detect_640` entry point and raw YOLO channels shaped `[1, 5, 420, 20]`. `OmniParserElementDetector` handles its centered gray letterbox, stride-aware YOLO decode, NMS, and coordinate mapping automatically.
+
+Download the quantized detector folder from [1of2/omniparser-v2-coreml-w8](https://huggingface.co/1of2/omniparser-v2-coreml-w8) and point `yoloModelPath` at its `detector/OmniParserDetector.mlmodelc`, or place that compiled folder directly under `~/.mirroir-mcp/models/`. The `auto` backend combines it with Apple Vision OCR.
 
 ## Model Compatibility
 
-Any YOLO CoreML model that outputs bounding boxes with class labels works. The detector uses the standard `VNCoreMLRequest` pipeline, so the requirements are:
+Standard YOLO CoreML models that output bounding boxes with class labels use the `VNCoreMLRequest` path through `CoreMLElementDetector`. The requirements are:
 
 - CoreML format (`.mlmodelc` compiled directory)
 - Object detection output type (bounding boxes + class labels + confidence scores)
 - Input: image (any resolution — Vision handles resizing)
 
-Single-class models (like OmniParser's `icon`) work well for UI detection. Multi-class models (e.g. detecting "button", "toggle", "text_field" separately) also work — each class label becomes the element's text.
+Single-class models (like OmniParser's `icon`) work well for UI detection. Multi-class models (e.g. detecting "button", "toggle", "text_field" separately) also work — each class label becomes the element's text. Raw-output YOLO packages such as OmniParser's `detect_640` use `OmniParserElementDetector` instead.
 
 ## Alternative: AI Vision Mode
 
