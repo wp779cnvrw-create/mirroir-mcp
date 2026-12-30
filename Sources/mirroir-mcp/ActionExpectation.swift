@@ -27,8 +27,9 @@ struct ActionExpectation: Equatable {
         /// This text must show.
         case text(String)
         /// The screen must stop being the screen `baseline` shows, the read
-        /// taken just before the action (`ScreenChangeWait`).
-        case change(baseline: [TapPoint])
+        /// taken just before the action (`ScreenChangeWait`). A pixel
+        /// fingerprint catches changes OCR does not read.
+        case change(baseline: [TapPoint], fingerprint: PixelChangeFingerprint?)
     }
 
     let target: Target
@@ -71,7 +72,8 @@ struct ActionExpectation: Equatable {
     /// must change from, and a screen it cannot read refuses the call before
     /// anything is sent.
     static func parse(
-        _ args: [String: JSONValue], readScreen: () -> [TapPoint]? = { nil }
+        _ args: [String: JSONValue],
+        readScreen: () -> ScreenDescriber.DescribeResult? = { nil }
     ) -> Result<ActionExpectation?, ExpectationRefusal> {
         let timeoutValue = args["expect_timeout"]
         var timeout: Int?
@@ -102,7 +104,13 @@ struct ActionExpectation: Equatable {
                     message: "The screen could not be read before the action, so a change could "
                         + "not be checked; nothing was sent. Run describe_screen, then retry"))
             }
-            return .success(ActionExpectation(target: .change(baseline: baseline), timeoutSeconds: timeout))
+            return .success(ActionExpectation(
+                target: .change(
+                    baseline: baseline.elements,
+                    fingerprint: baseline.frameFingerprint
+                ),
+                timeoutSeconds: timeout
+            ))
         }
         guard let value = args["expect"] else { return .success(nil) }
         guard let text = value.asString()?.trimmingCharacters(in: .whitespaces), !text.isEmpty else {
@@ -115,7 +123,7 @@ struct ActionExpectation: Equatable {
     /// as it is (no settle wait) when `expect_change` needs a baseline.
     static func parse(_ args: [String: JSONValue], ctx: TargetContext)
         -> Result<ActionExpectation?, ExpectationRefusal> {
-        parse(args, readScreen: { ctx.ocrDescriber.describe(settleTimeoutUs: 0)?.elements })
+        parse(args, readScreen: { ctx.ocrDescriber.describe(settleTimeoutUs: 0) })
     }
 
     /// The reply of an action that passed (`reply`), followed by the check of `expectation`.
@@ -128,13 +136,16 @@ struct ActionExpectation: Equatable {
         // The check ends with the screen as it is now; the action's own read of it is older.
         let action = reply.range(of: screenNowMarker).map { String(reply[..<$0.lowerBound]) } ?? reply
         guard let step = expectation.textStep else {
-            guard case .change(let baseline) = expectation.target else { return .text(reply) }
+            guard case .change(let baseline, let fingerprint) = expectation.target else {
+                return .text(reply)
+            }
             let timeout = expectation.timeoutSeconds ?? executor.config.waitForTimeoutSeconds
             let outcome = ScreenChangeWait.run(
                 // The reader that took the baseline: another one (icon detection on top
                 // of OCR) reads the same screen differently and would pass as a change.
                 from: baseline, timeoutSeconds: timeout, describer: executor.ocrDescriber,
-                isCancelled: { executor.call.isCancelled })
+                isCancelled: { executor.call.isCancelled },
+                baselineFingerprint: fingerprint)
             let text = action + "\n\nExpected after it: " + outcome.text
             return outcome.changed ? .text(text) : .error(text)
         }

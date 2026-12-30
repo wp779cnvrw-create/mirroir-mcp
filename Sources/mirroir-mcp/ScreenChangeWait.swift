@@ -48,7 +48,8 @@ enum ScreenChangeWait {
         from baseline: [TapPoint], timeoutSeconds: Int, describer: any ScreenDescribing,
         isCancelled: () -> Bool,
         clock: () -> CFAbsoluteTime = { CFAbsoluteTimeGetCurrent() },
-        pause: (useconds_t) -> Void = { usleep($0) }
+        pause: (useconds_t) -> Void = { usleep($0) },
+        baselineFingerprint: PixelChangeFingerprint? = nil
     ) -> Outcome {
         let start = clock()
         let deadline = start + Double(timeoutSeconds)
@@ -61,7 +62,12 @@ enum ScreenChangeWait {
             }
             if let read = describer.describe() {
                 last = read
-                if !StructuralFingerprint.areEquivalent(before, textElements(read.elements)) {
+                let elementsChanged = !StructuralFingerprint.areEquivalent(
+                    before, textElements(read.elements))
+                let pixelsChanged = baselineFingerprint.map { baseline in
+                    read.frameFingerprint.map { $0.differs(from: baseline) } ?? false
+                } ?? false
+                if elementsChanged || pixelsChanged {
                     let seconds = String(format: "%.1f", max(0, clock() - start))
                     return Outcome(changed: true, text: "the screen changed after \(seconds)s."
                         + ActionExpectation.screenNowMarker + InlineStepRunner.screenText(read))

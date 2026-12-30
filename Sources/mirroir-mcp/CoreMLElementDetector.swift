@@ -104,7 +104,7 @@ struct CoreMLElementDetector: Sendable {
         confidence: Float,
         mapping: WindowPointMapping
     ) -> RawTextElement? {
-        let element = mapping.element(text: label, bbox: bbox, confidence: confidence)
+        let element = mapping.element(text: label, bbox: bbox, confidence: confidence, kind: .elementBox)
         guard mapping.contains(element) else {
             DebugLog.log("YOLO", "Dropped '\(label)' at (\(Int(element.tapX)), \(Int(element.textTopY))) outside the \(Int(mapping.windowWidth))x\(Int(mapping.windowHeight)) window")
             return nil

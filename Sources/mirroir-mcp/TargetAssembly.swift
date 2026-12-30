@@ -140,19 +140,34 @@ enum TargetAssembly {
             DebugLog.persist("startup", "OCR: YOLO model found, using Vision + YOLO")
             return CompositeTextRecognizer(backends: [
                 AppleVisionTextRecognizer(),
-                CoreMLElementDetector(modelURL: modelURL,
-                                      confidenceThreshold: EnvConfig.yoloConfidenceThreshold),
+                elementDetector(modelURL: modelURL),
             ])
         case .yolo:
             guard let modelURL = ModelDownloadManager.resolveModelURL() else {
                 DebugLog.persist("startup", "YOLO model unavailable, falling back to Vision OCR")
                 return AppleVisionTextRecognizer()
             }
-            return CoreMLElementDetector(modelURL: modelURL,
-                                         confidenceThreshold: EnvConfig.yoloConfidenceThreshold)
+            return elementDetector(modelURL: modelURL)
         case .vision:
             return AppleVisionTextRecognizer()
         }
+    }
+
+    /// Build the CoreML element detector for `modelURL`. An OmniParser
+    /// multifunction model uses its raw YOLO decoder; any other CoreML object
+    /// detector keeps the standard `VNCoreMLRequest` path.
+    static func elementDetector(modelURL: URL) -> any TextRecognizing {
+        if let omni = OmniParserElementDetector(
+            modelURL: modelURL,
+            confidenceThreshold: EnvConfig.yoloConfidenceThreshold
+        ) {
+            DebugLog.log("OmniParser", "Using OmniParser detector: \(modelURL.lastPathComponent)")
+            return omni
+        }
+        return CoreMLElementDetector(
+            modelURL: modelURL,
+            confidenceThreshold: EnvConfig.yoloConfidenceThreshold
+        )
     }
 
     /// The two describers a target carries: the one `describe_screen` answers

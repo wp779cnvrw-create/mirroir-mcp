@@ -69,6 +69,9 @@ final class ScreenDescriber: Sendable {
         /// The Vision read that produced `elements`: its level, and why it was
         /// made in a fresh process. Nil when no Vision read ran.
         var textReading: VisionReadReport.Reading?
+        /// Coarse luminance grid for pixel-change verification. Nil on
+        /// describers that did not capture a clean frame.
+        var frameFingerprint: PixelChangeFingerprint?
 
         /// A sentence for a failure that lists `elements`, when they came from
         /// the fast fallback: why, and what that does to them. Empty otherwise.
@@ -91,7 +94,7 @@ final class ScreenDescriber: Sendable {
         init(elements: [TapPoint], icons: [IconDetector.DetectedIcon] = [],
              hints: [String] = [], screenshotBase64: String, ocrTimeMs: Int = 0,
              ocrFailure: String? = nil, visionUsage: ChatCompletionUsage? = nil,
-             screenBlank: Bool = false) {
+             screenBlank: Bool = false, frameFingerprint: PixelChangeFingerprint? = nil) {
             self.elements = elements
             self.icons = icons
             self.hints = hints
@@ -100,6 +103,7 @@ final class ScreenDescriber: Sendable {
             self.ocrFailure = ocrFailure
             self.visionUsage = visionUsage
             self.screenBlank = screenBlank
+            self.frameFingerprint = frameFingerprint
         }
 
         /// This result with `elements` in place of its own, and what reading
@@ -108,7 +112,7 @@ final class ScreenDescriber: Sendable {
             var copy = DescribeResult(
                 elements: elements, icons: icons, hints: hints, screenshotBase64: screenshotBase64,
                 ocrTimeMs: ocrTimeMs, ocrFailure: ocrFailure, visionUsage: visionUsage,
-                screenBlank: screenBlank)
+                screenBlank: screenBlank, frameFingerprint: frameFingerprint)
             copy.treeFailure = failure
             copy.treeTruncated = truncated
             copy.textReading = textReading
@@ -191,8 +195,8 @@ final class ScreenDescriber: Sendable {
         // Apply smart tap-point offsets: short labels are shifted upward
         // toward the icon/button above them, unless the captured pixels show
         // the label is already inside a compact control such as a keypad key.
-        let iconOffsetAllowed: TapPointCalculator.IconOffsetAllowed? = visualProbe.map { probe in
-            { element, _ in probe.allowsUpwardIconOffset(for: element) }
+        let iconOffsetAllowed: TapPointCalculator.IconOffsetAllowed = { element, _ in
+            visualProbe.allowsUpwardIconOffset(for: element)
         }
         let elements = TapPointCalculator.computeTapPoints(
             elements: rawElements, windowWidth: windowWidth, windowHeight: windowHeight,
@@ -225,7 +229,8 @@ final class ScreenDescriber: Sendable {
 
         var result = DescribeResult(elements: elements, icons: icons, hints: hints,
                                     screenshotBase64: base64, ocrTimeMs: ocrMs,
-                                    ocrFailure: ocrFailure, screenBlank: screenBlank)
+                                    ocrFailure: ocrFailure, screenBlank: screenBlank,
+                                    frameFingerprint: PixelChangeFingerprint.of(image: cgImage))
         result.textReading = textReading
         return result
     }
